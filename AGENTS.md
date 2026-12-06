@@ -11,7 +11,7 @@ Guidance for AI coding agents and contributors working in `/home/michael/Project
 - **Unix philosophy**: One utility = one task. `conchy-config` is strictly responsible for reactive KDL configuration storage/AST mutation, the `org.conchy.Config` D-Bus service, Inotify watching, CLI queries/updates, and shared config schema helpers.
 - **Target distributions**: **Void Linux** (`glibc` / `runit` / `xbps`) is the primary target; **Arch Linux** is secondary.
 - **Git branching**: Single long-lived branch `main`. Work on short-lived PR branches and delete them after merge. Never force-push `main`.
-- **Roadmap workflow**: When working on roadmap tasks, check `conchy-os/ROADMAP.md` and `conchy-os/roadmap.json` for `depends` and architectural `decisions`, verify all `done_when` criteria before marking work complete, and update task status in the same PR.
+- **Roadmap workflow**: When working on roadmap tasks, check `conchy-os/ROADMAP.md` and `conchy-os/roadmap.json` for `depends` and architectural `decisions`, verify all `done_when` criteria before marking work complete, update task status in the same PR, and follow [`../conchy-os/.agents/skills/conchy-dev/SKILL.md`](../conchy-os/.agents/skills/conchy-dev/SKILL.md).
 - **Zero-warning Rust verification gate**: Every change must pass with zero warnings:
   ```bash
   cargo fmt --all -- --check
