@@ -109,3 +109,71 @@ fn test_cli_session_config() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&get_res2.stdout).trim(), "15");
 }
+
+#[test]
+fn test_cli_layered_defaults_and_reset() {
+    let tmp = tempdir().unwrap();
+    let defaults_dir = tmp.path().join("defaults");
+    let user_dir = tmp.path().join("user");
+    fs::create_dir_all(&defaults_dir).unwrap();
+    fs::create_dir_all(&user_dir).unwrap();
+
+    fs::write(
+        defaults_dir.join("shell.kdl"),
+        "bar {\n    position \"top\"\n    size 32.0\n}\n",
+    )
+    .unwrap();
+    // User file has a comment and overrides bar.size and bar.position
+    fs::write(
+        user_dir.join("shell.kdl"),
+        "// Keep my comment\nbar {\n    position \"left\" // keep inline\n    size 42.0\n}\n",
+    )
+    .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_conchy-config");
+    let run = |args: &[&str]| {
+        Command::new(bin)
+            .args(args)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env("CONCHY_DEFAULTS_DIR", &defaults_dir)
+            .output()
+            .unwrap()
+    };
+
+    let user_path = user_dir.to_str().unwrap();
+    let pos = run(&["-C", user_path, "get", "shell", "bar.position"]);
+    assert!(pos.status.success());
+    assert_eq!(String::from_utf8_lossy(&pos.stdout).trim(), "left");
+
+    let size = run(&["-C", user_path, "get", "shell", "bar.size"]);
+    assert!(size.status.success());
+    assert_eq!(String::from_utf8_lossy(&size.stdout).trim(), "42");
+
+    // Resetting bar.position exposes factory default and updates on factory change
+    let reset_pos = run(&["-C", user_path, "reset", "shell", "bar.position"]);
+    assert!(reset_pos.status.success());
+    let pos_factory = run(&["-C", user_path, "get", "shell", "bar.position"]);
+    assert_eq!(String::from_utf8_lossy(&pos_factory.stdout).trim(), "top");
+
+    // Updating factory defaults affects non-overridden keys, keeps user's override on bar.size
+    fs::write(
+        defaults_dir.join("shell.kdl"),
+        "bar {\n    position \"bottom\"\n    size 36.0\n}\n",
+    )
+    .unwrap();
+    let pos2 = run(&["-C", user_path, "get", "shell", "bar.position"]);
+    assert_eq!(String::from_utf8_lossy(&pos2.stdout).trim(), "bottom");
+    let size2 = run(&["-C", user_path, "get", "shell", "bar.size"]);
+    assert_eq!(String::from_utf8_lossy(&size2.stdout).trim(), "42");
+
+    let raw_mid = fs::read_to_string(user_dir.join("shell.kdl")).unwrap();
+    assert!(raw_mid.contains("// Keep my comment"), "{raw_mid}");
+    assert!(!raw_mid.contains("position"), "{raw_mid}");
+
+    // Resetting the last override leaves no user file and exposes factory 36.0
+    let reset = run(&["-C", user_path, "reset", "shell", "bar.size"]);
+    assert!(reset.status.success());
+    let size3 = run(&["-C", user_path, "get", "shell", "bar.size"]);
+    assert_eq!(String::from_utf8_lossy(&size3.stdout).trim(), "36");
+    assert!(!user_dir.join("shell.kdl").exists());
+}

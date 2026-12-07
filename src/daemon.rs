@@ -15,7 +15,7 @@ impl Daemon {
     pub async fn run(custom_dir: Option<PathBuf>) -> Result<()> {
         info!("Starting conchy-config D-Bus daemon (org.conchy.Config)...");
 
-        let store = ConfigStore::new(custom_dir)?;
+        let store = ConfigStore::open(custom_dir);
         info!("Config directory resolved to: {:?}", store.base_dir());
 
         let server = ConfigServer::new(store.clone());

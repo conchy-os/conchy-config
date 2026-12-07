@@ -3,6 +3,25 @@ use kdl::{KdlDocument, KdlValue};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdleConfig {
+    pub lock_secs: u64,
+    pub screen_off_secs: u64,
+    pub suspend_secs: u64,
+    pub suspend_on_battery_only: bool,
+}
+
+impl Default for IdleConfig {
+    fn default() -> Self {
+        Self {
+            lock_secs: 300,
+            screen_off_secs: 330,
+            suspend_secs: 900,
+            suspend_on_battery_only: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SupervisedService {
     pub name: String,
     pub command: String,
@@ -17,6 +36,7 @@ pub struct SessionConfig {
     pub autostart: bool,
     pub compositor: String,
     pub compositor_args: Vec<String>,
+    pub idle: IdleConfig,
     pub env: HashMap<String, String>,
     pub services: Vec<SupervisedService>,
 }
@@ -28,6 +48,7 @@ impl Default for SessionConfig {
             autostart: true,
             compositor: "conchy-wm".to_string(),
             compositor_args: Vec::new(),
+            idle: IdleConfig::default(),
             env: HashMap::new(),
             services: vec![
                 SupervisedService {
@@ -55,6 +76,13 @@ impl Default for SessionConfig {
                     name: "conchy-shell".to_string(),
                     command: "conchy-shell".to_string(),
                     args: vec!["daemon".to_string()],
+                    restart: "always".to_string(),
+                    wait_for_wayland: true,
+                },
+                SupervisedService {
+                    name: "conchy-idle".to_string(),
+                    command: "conchy-idle".to_string(),
+                    args: Vec::new(),
                     restart: "always".to_string(),
                     wait_for_wayland: true,
                 },
@@ -109,6 +137,19 @@ service "conchy-shell" {
     restart "always"
     wait-for-wayland true
 }
+
+service "conchy-idle" {
+    command "conchy-idle"
+    restart "always"
+    wait-for-wayland true
+}
+
+idle {
+    lock 300
+    screen-off 330
+    suspend 900
+    suspend-on-battery-only true
+}
 "#
 }
 
@@ -124,6 +165,28 @@ pub fn parse_session_config(doc: &KdlDocument) -> Result<SessionConfig> {
             }
             if let Some(KdlValue::Bool(autostart)) = children.get_arg("autostart") {
                 config.autostart = *autostart;
+            }
+        }
+    }
+
+    // Parse idle { ... } block
+    if let Some(idle_node) = doc.get("idle") {
+        if let Some(children) = idle_node.children() {
+            if let Some(KdlValue::Base10(secs)) = children.get_arg("lock") {
+                anyhow::ensure!(*secs >= 0, "idle.lock must be >= 0");
+                config.idle.lock_secs = *secs as u64;
+            }
+            if let Some(KdlValue::Base10(secs)) = children.get_arg("screen-off") {
+                anyhow::ensure!(*secs >= 0, "idle.screen-off must be >= 0");
+                config.idle.screen_off_secs = *secs as u64;
+            }
+            if let Some(KdlValue::Base10(secs)) = children.get_arg("suspend") {
+                anyhow::ensure!(*secs >= 0, "idle.suspend must be >= 0");
+                config.idle.suspend_secs = *secs as u64;
+            }
+            if let Some(KdlValue::Bool(battery_only)) = children.get_arg("suspend-on-battery-only")
+            {
+                config.idle.suspend_on_battery_only = *battery_only;
             }
         }
     }
@@ -221,9 +284,29 @@ mod tests {
         assert_eq!(cfg.socket_wait_timeout_secs, 10);
         assert!(cfg.autostart);
         assert_eq!(cfg.compositor, "conchy-wm");
-        assert_eq!(cfg.services.len(), 4);
+        assert_eq!(cfg.idle, IdleConfig::default());
+        assert_eq!(cfg.services.len(), 5);
         assert_eq!(cfg.services[0].name, "pipewire");
         assert_eq!(cfg.services[2].name, "conchy-config");
         assert_eq!(cfg.services[2].args, vec!["daemon"]);
+        assert_eq!(cfg.services[4].name, "conchy-idle");
+    }
+
+    #[test]
+    fn test_parse_idle_overrides_and_zero_disable() {
+        let raw = r#"
+idle {
+    lock 0
+    screen-off 180
+    suspend 600
+    suspend-on-battery-only false
+}
+"#;
+        let doc: KdlDocument = raw.parse().unwrap();
+        let cfg = parse_session_config(&doc).unwrap();
+        assert_eq!(cfg.idle.lock_secs, 0);
+        assert_eq!(cfg.idle.screen_off_secs, 180);
+        assert_eq!(cfg.idle.suspend_secs, 600);
+        assert!(!cfg.idle.suspend_on_battery_only);
     }
 }

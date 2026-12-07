@@ -58,6 +58,33 @@ impl ConfigServer {
         Ok(())
     }
 
+    /// Resets a property override in the user file so the factory default applies again
+    async fn reset(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        channel: String,
+        key: String,
+    ) -> zbus::fdo::Result<bool> {
+        let removed = self
+            .store
+            .reset(&channel, &key)
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+
+        if removed {
+            let effective = self
+                .store
+                .get(&channel, &key)
+                .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+                .unwrap_or_default();
+            info!("D-Bus Reset [{}] {} -> {}", channel, key, effective);
+            Self::property_changed(&emitter, &channel, &key, &effective)
+                .await
+                .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        }
+
+        Ok(removed)
+    }
+
     /// Lists all properties defined in a channel
     async fn list(&self, channel: String) -> zbus::fdo::Result<Vec<(String, String)>> {
         self.store
@@ -84,6 +111,7 @@ impl ConfigServer {
 pub trait Config {
     fn get(&self, channel: &str, key: &str) -> zbus::Result<String>;
     fn set(&self, channel: &str, key: &str, value: &str) -> zbus::Result<()>;
+    fn reset(&self, channel: &str, key: &str) -> zbus::Result<bool>;
     fn list(&self, channel: &str) -> zbus::Result<Vec<(String, String)>>;
 
     #[zbus(signal)]
@@ -115,6 +143,13 @@ impl ConfigClient {
             .set(channel, key, value)
             .await
             .with_context(|| format!("Failed to set [{}] {} = {}", channel, key, value))
+    }
+
+    pub async fn reset(&self, channel: &str, key: &str) -> Result<bool> {
+        self.proxy
+            .reset(channel, key)
+            .await
+            .with_context(|| format!("Failed to reset [{}] {}", channel, key))
     }
 
     pub async fn list(&self, channel: &str) -> Result<Vec<(String, String)>> {

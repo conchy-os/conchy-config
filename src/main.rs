@@ -57,8 +57,8 @@ async fn run_command(args: Cli) -> Result<()> {
                 }
             }
 
-            // Fallback directly to disk
-            let store = ConfigStore::new(args.config_dir)?;
+            // Fallback directly to disk (reads layered defaults + user overrides)
+            let store = ConfigStore::open(args.config_dir);
             match store.get(&channel, &key)? {
                 Some(val) => println!("{}", val),
                 None => {
@@ -83,15 +83,36 @@ async fn run_command(args: Cli) -> Result<()> {
             }
 
             // Fallback directly to disk
-            let store = ConfigStore::new(args.config_dir)?;
+            let store = ConfigStore::open(args.config_dir);
             store.set(&channel, &key, &value)?;
             println!(
                 "Updated [{}] {} = {} (direct file write)",
                 channel, key, value
             );
         }
+        Commands::Reset { channel, key } => {
+            if let Ok(conn) = Connection::session().await {
+                if let Ok(client) = ConfigClient::new(&conn).await {
+                    if let Ok(removed) = client.reset(&channel, &key).await {
+                        if removed {
+                            println!("Reset [{}] {} (via D-Bus)", channel, key);
+                        } else {
+                            println!("No override for [{}] {}", channel, key);
+                        }
+                        return Ok(());
+                    }
+                }
+            }
+
+            let store = ConfigStore::open(args.config_dir);
+            if store.reset(&channel, &key)? {
+                println!("Reset [{}] {} (direct file write)", channel, key);
+            } else {
+                println!("No override for [{}] {}", channel, key);
+            }
+        }
         Commands::List { channel } => {
-            let store = ConfigStore::new(args.config_dir)?;
+            let store = ConfigStore::open(args.config_dir);
             let entries = store.list(&channel)?;
             for (k, v) in entries {
                 println!("{} = {}", k, v);

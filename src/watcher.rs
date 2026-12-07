@@ -47,6 +47,8 @@ impl FileWatcher {
         self.initialize_snapshot().await;
 
         let base_dir = self.store.base_dir().to_path_buf();
+        std::fs::create_dir_all(&base_dir)
+            .with_context(|| format!("Failed to create config directory {:?}", base_dir))?;
         let (tx, rx) = channel::<notify::Result<Event>>();
 
         let mut watcher = RecommendedWatcher::new(
@@ -60,6 +62,12 @@ impl FileWatcher {
         watcher
             .watch(&base_dir, RecursiveMode::NonRecursive)
             .with_context(|| format!("Failed to watch directory {:?}", base_dir))?;
+
+        if let Some(defaults_dir) = self.store.defaults_dir() {
+            if defaults_dir.is_dir() {
+                let _ = watcher.watch(defaults_dir, RecursiveMode::NonRecursive);
+            }
+        }
 
         info!("Inotify watcher active on {:?}", base_dir);
 
@@ -84,9 +92,9 @@ impl FileWatcher {
     }
 
     async fn handle_event(&self, event: Event) {
-        // We only care about data modifications or create/rename
+        // We care about modifications, creates, and removals (removing a user file reverts to defaults)
         match event.kind {
-            EventKind::Modify(_) | EventKind::Create(_) => {}
+            EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_) => {}
             _ => return,
         }
 
@@ -136,6 +144,12 @@ impl FileWatcher {
         for (k, new_val) in &current_map {
             if previous_map.get(k) != Some(new_val) {
                 changed_keys.push((k.clone(), new_val.clone()));
+            }
+        }
+        // Detect removed keys that had no factory fallback
+        for k in previous_map.keys() {
+            if !current_map.contains_key(k) {
+                changed_keys.push((k.clone(), String::new()));
             }
         }
 

@@ -45,6 +45,14 @@ pub enum Commands {
         value: String,
     },
 
+    /// Reset a property by removing the user override so the factory default applies
+    Reset {
+        /// Channel name (e.g. "wm", "session", "shell")
+        channel: String,
+        /// Dot-path to property (e.g. "layout.gaps", "bar.size")
+        key: String,
+    },
+
     /// List all properties defined in a channel
     List {
         /// Channel name (e.g. "wm", "session", "shell")

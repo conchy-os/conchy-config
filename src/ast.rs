@@ -84,6 +84,154 @@ pub fn set_value(doc: &mut KdlDocument, path: &str, raw_value: &str) -> Result<(
     Ok(())
 }
 
+/// Removes a property at the specified dot-separated path, pruning any ancestor
+/// blocks left empty without comments. Returns `true` if a node was removed.
+pub fn remove_value(doc: &mut KdlDocument, path: &str) -> bool {
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+        return false;
+    }
+    remove_in(doc, &parts)
+}
+
+fn remove_in(doc: &mut KdlDocument, parts: &[&str]) -> bool {
+    let Some((first, rest)) = parts.split_first() else {
+        return false;
+    };
+    let Some(pos) = doc.nodes().iter().position(|n| n.name().value() == *first) else {
+        return false;
+    };
+    if rest.is_empty() {
+        doc.nodes_mut().remove(pos);
+        return true;
+    }
+
+    let node = &mut doc.nodes_mut()[pos];
+    let removed = match node.children_mut() {
+        Some(children) => remove_in(children, rest),
+        None => false,
+    };
+    if removed && is_vacant_block(node) {
+        doc.nodes_mut().remove(pos);
+    }
+    removed
+}
+
+fn is_vacant_block(node: &KdlNode) -> bool {
+    node.entries().is_empty()
+        && node.ty().is_none()
+        && node.children().is_some_and(|children| {
+            children.nodes().is_empty()
+                && !has_comment(children.leading())
+                && !has_comment(children.trailing())
+        })
+}
+
+fn has_comment(text: Option<&str>) -> bool {
+    text.is_some_and(|s| s.contains("//") || s.contains("/*"))
+}
+
+/// Merges `overlay` onto `base` at the KDL node level, preserving comments from `overlay`.
+pub fn merge_documents(base: &KdlDocument, overlay: &KdlDocument) -> KdlDocument {
+    let mut merged = base.clone();
+    merge_documents_mut(&mut merged, overlay);
+    merged
+}
+
+/// Merges `overlay` into `base` in place at the KDL node level.
+pub fn merge_documents_mut(base: &mut KdlDocument, overlay: &KdlDocument) {
+    // List blocks (`- ...`) are replaced as a whole sequence rather than merged element-wise.
+    if overlay.nodes().iter().any(|n| n.name().value() == "-") {
+        *base = overlay.clone();
+        return;
+    }
+
+    for o_node in overlay.nodes() {
+        let name = o_node.name().value();
+
+        if let Some(key) = keyed_block_key(o_node) {
+            if let Some(pos) = base
+                .nodes()
+                .iter()
+                .position(|b| b.name().value() == name && keyed_block_key(b) == Some(key))
+            {
+                merge_matching_node(&mut base.nodes_mut()[pos], o_node);
+            } else {
+                base.nodes_mut().push(o_node.clone());
+            }
+            continue;
+        }
+
+        if is_repeatable_node(base, name) {
+            base.nodes_mut().push(o_node.clone());
+            continue;
+        }
+
+        if let Some(pos) = base
+            .nodes()
+            .iter()
+            .position(|b| b.name().value() == name && keyed_block_key(b).is_none())
+        {
+            merge_matching_node(&mut base.nodes_mut()[pos], o_node);
+        } else {
+            base.nodes_mut().push(o_node.clone());
+        }
+    }
+}
+
+fn keyed_block_key(node: &KdlNode) -> Option<&str> {
+    node.children()?;
+    let first = node.entries().first()?;
+    if first.name().is_some() {
+        return None;
+    }
+    first.value().as_string()
+}
+
+fn is_repeatable_node(base: &KdlDocument, name: &str) -> bool {
+    matches!(
+        name,
+        "window-rule"
+            | "layer-rule"
+            | "spawn-at-startup"
+            | "spawn-sh-at-startup"
+            | "workspace"
+            | "include"
+    ) || base
+        .nodes()
+        .iter()
+        .filter(|n| n.name().value() == name && keyed_block_key(n).is_none())
+        .count()
+        > 1
+}
+
+fn merge_matching_node(base_node: &mut KdlNode, overlay_node: &KdlNode) {
+    let both_blocks = overlay_node.children().is_some()
+        && base_node.children().is_some()
+        && overlay_node.entries().len() == base_node.entries().len()
+        && overlay_node.ty() == base_node.ty();
+
+    if both_blocks {
+        if let (Some(base_children), Some(overlay_children)) =
+            (base_node.children_mut(), overlay_node.children())
+        {
+            merge_documents_mut(base_children, overlay_children);
+        }
+        if let Some(leading) = overlay_node.leading() {
+            if !leading.trim().is_empty() {
+                base_node.set_leading(leading);
+            }
+        }
+        if let Some(trailing) = overlay_node.trailing() {
+            if !trailing.trim().is_empty() {
+                base_node.set_trailing(trailing);
+            }
+        }
+    } else {
+        *base_node = overlay_node.clone();
+    }
+}
+
 /// Recursively traverses a KdlDocument and returns all leaf properties as (dot_path, value) pairs.
 pub fn list_values(doc: &KdlDocument) -> Vec<(String, String)> {
     let mut results = Vec::new();
@@ -232,5 +380,78 @@ layout {
         assert!(list
             .iter()
             .any(|(k, v)| k == "layout.border" && v == "solid"));
+    }
+
+    #[test]
+    fn test_merge_documents_preserves_defaults_and_user_comments() {
+        let base: KdlDocument = r#"
+// Factory defaults
+bar {
+    position "top"
+    size 32.0
+    modules {
+        clock format="%H:%M"
+    }
+}
+service "pipewire" {
+    command "pipewire"
+    restart "always"
+    wait-for-wayland false
+}
+"#
+        .parse()
+        .unwrap();
+
+        let overlay: KdlDocument = r#"
+// User comment on bar
+bar {
+    size 40.0 // bigger bar
+}
+service "pipewire" {
+    restart "never"
+}
+"#
+        .parse()
+        .unwrap();
+
+        let merged = merge_documents(&base, &overlay);
+        assert_eq!(get_value(&merged, "bar.position"), Some("top".to_string()));
+        assert_eq!(get_value(&merged, "bar.size"), Some("40".to_string()));
+        assert_eq!(
+            get_value(&merged, "bar.modules.clock"),
+            Some("%H:%M".to_string())
+        );
+
+        let rendered = merged.to_string();
+        assert!(rendered.contains("// User comment on bar"), "{rendered}");
+        assert!(rendered.contains("// bigger bar"), "{rendered}");
+        assert!(rendered.contains("command \"pipewire\""), "{rendered}");
+        assert!(rendered.contains("restart \"never\""), "{rendered}");
+    }
+
+    #[test]
+    fn test_remove_value_prunes_empty_parent_and_keeps_comments() {
+        let mut doc: KdlDocument = r#"
+// Keep header comment
+bar {
+    position "bottom" // user note
+    size 40.0
+}
+launcher {
+    width 700.0
+}
+"#
+        .parse()
+        .unwrap();
+
+        assert!(remove_value(&mut doc, "bar.size"));
+        assert!(!remove_value(&mut doc, "bar.nonexistent"));
+        assert!(remove_value(&mut doc, "launcher.width"));
+
+        let out = doc.to_string();
+        assert!(out.contains("// Keep header comment"), "{out}");
+        assert!(out.contains("position \"bottom\" // user note"), "{out}");
+        assert!(!out.contains("size"), "{out}");
+        assert!(!out.contains("launcher"), "{out}");
     }
 }
