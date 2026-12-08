@@ -8,6 +8,7 @@ pub struct IdleConfig {
     pub screen_off_secs: u64,
     pub suspend_secs: u64,
     pub suspend_on_battery_only: bool,
+    pub hibernate_delay_secs: u64,
 }
 
 impl Default for IdleConfig {
@@ -17,6 +18,7 @@ impl Default for IdleConfig {
             screen_off_secs: 330,
             suspend_secs: 900,
             suspend_on_battery_only: true,
+            hibernate_delay_secs: 10800,
         }
     }
 }
@@ -149,6 +151,7 @@ idle {
     screen-off 330
     suspend 900
     suspend-on-battery-only true
+    hibernate-delay 10800
 }
 "#
 }
@@ -187,6 +190,10 @@ pub fn parse_session_config(doc: &KdlDocument) -> Result<SessionConfig> {
             if let Some(KdlValue::Bool(battery_only)) = children.get_arg("suspend-on-battery-only")
             {
                 config.idle.suspend_on_battery_only = *battery_only;
+            }
+            if let Some(KdlValue::Base10(secs)) = children.get_arg("hibernate-delay") {
+                anyhow::ensure!(*secs >= 0, "idle.hibernate-delay must be >= 0");
+                config.idle.hibernate_delay_secs = *secs as u64;
             }
         }
     }
