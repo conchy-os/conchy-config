@@ -2,6 +2,38 @@ use anyhow::{Context, Result};
 use kdl::{KdlDocument, KdlValue};
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionRestoreMode {
+    Off,
+    #[default]
+    Ask,
+    Always,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRestoreConfig {
+    pub mode: SessionRestoreMode,
+    pub slot_timeout_secs: u64,
+    pub exclude: Vec<String>,
+}
+
+impl Default for SessionRestoreConfig {
+    fn default() -> Self {
+        Self {
+            mode: SessionRestoreMode::Ask,
+            slot_timeout_secs: 20,
+            exclude: vec![
+                "conchy-shell".to_string(),
+                "conchy-lock".to_string(),
+                "conchy-greet".to_string(),
+                "xdg-desktop-portal-conchy".to_string(),
+                "conchy-shot".to_string(),
+            ],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleConfig {
     pub lock_secs: u64,
@@ -39,6 +71,7 @@ pub struct SessionConfig {
     pub compositor: String,
     pub compositor_args: Vec<String>,
     pub idle: IdleConfig,
+    pub restore: SessionRestoreConfig,
     pub env: HashMap<String, String>,
     pub services: Vec<SupervisedService>,
 }
@@ -51,6 +84,7 @@ impl Default for SessionConfig {
             compositor: "conchy-wm".to_string(),
             compositor_args: Vec::new(),
             idle: IdleConfig::default(),
+            restore: SessionRestoreConfig::default(),
             env: HashMap::new(),
             services: vec![
                 SupervisedService {
@@ -152,6 +186,12 @@ idle {
     suspend 900
     suspend-on-battery-only true
     hibernate-delay 10800
+}
+
+session-restore {
+    mode "ask"
+    slot-timeout 20
+    exclude "conchy-shell" "conchy-lock" "conchy-greet" "xdg-desktop-portal-conchy" "conchy-shot"
 }
 "#
 }
@@ -274,6 +314,36 @@ pub fn parse_session_config(doc: &KdlDocument) -> Result<SessionConfig> {
 
     if !parsed_services.is_empty() {
         config.services = parsed_services;
+    }
+
+    if let Some(restore_node) = doc.get("session-restore") {
+        if let Some(children) = restore_node.children() {
+            if let Some(KdlValue::String(m)) = children.get_arg("mode") {
+                config.restore.mode = match m.as_str() {
+                    "off" => SessionRestoreMode::Off,
+                    "always" => SessionRestoreMode::Always,
+                    _ => SessionRestoreMode::Ask,
+                };
+            }
+            if let Some(KdlValue::Base10(t)) = children.get_arg("slot-timeout") {
+                if *t >= 0 {
+                    config.restore.slot_timeout_secs = *t as u64;
+                }
+            }
+            if let Some(excl) = children.get("exclude") {
+                let list: Vec<String> = excl
+                    .entries()
+                    .iter()
+                    .filter_map(|e| match e.value() {
+                        KdlValue::String(s) | KdlValue::RawString(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !list.is_empty() {
+                    config.restore.exclude = list;
+                }
+            }
+        }
     }
 
     Ok(config)
