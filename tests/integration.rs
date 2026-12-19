@@ -177,3 +177,45 @@ fn test_cli_layered_defaults_and_reset() {
     assert_eq!(String::from_utf8_lossy(&size3.stdout).trim(), "36");
     assert!(!user_dir.join("shell.kdl").exists());
 }
+
+#[test]
+fn test_cli_terminal_config() {
+    let tmp = tempdir().unwrap();
+    let tmp_path = tmp.path().to_str().unwrap();
+    let bin = env!("CARGO_BIN_EXE_conchy-config");
+
+    let run = |args: &[&str]| {
+        Command::new(bin)
+            .args(args)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .output()
+            .unwrap()
+    };
+
+    let init = run(&["-C", tmp_path, "init"]);
+    assert!(init.status.success());
+    assert!(tmp.path().join("terminal.kdl").exists());
+
+    let fetch = run(&["-C", tmp_path, "get", "terminal", "fetch-mode"]);
+    assert!(fetch.status.success());
+    assert_eq!(String::from_utf8_lossy(&fetch.stdout).trim(), "3d-static");
+
+    let set_fetch = run(&["-C", tmp_path, "set", "terminal", "fetch-mode", "fastfetch"]);
+    assert!(set_fetch.status.success());
+
+    let set_herdr = run(&["-C", tmp_path, "set", "terminal", "auto-herdr", "false"]);
+    assert!(set_herdr.status.success());
+
+    let fetch_after = run(&["-C", tmp_path, "get", "terminal", "fetch-mode"]);
+    assert_eq!(
+        String::from_utf8_lossy(&fetch_after.stdout).trim(),
+        "fastfetch"
+    );
+    let herdr_after = run(&["-C", tmp_path, "get", "terminal", "auto-herdr"]);
+    assert_eq!(String::from_utf8_lossy(&herdr_after.stdout).trim(), "false");
+
+    let raw = fs::read_to_string(tmp.path().join("terminal.kdl")).unwrap();
+    assert!(raw.contains("Conchy OS - Terminal"), "{raw}");
+    assert!(raw.contains("fetch-mode \"fastfetch\""), "{raw}");
+    assert!(raw.contains("auto-herdr false"), "{raw}");
+}

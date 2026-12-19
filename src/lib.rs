@@ -18,5 +18,9 @@ pub use schema::session::{
     parse_session_config, IdleConfig, SessionConfig, SessionRestoreConfig, SessionRestoreMode,
     SupervisedService,
 };
+pub use schema::terminal::{
+    parse_terminal_config, render_starship_toml, render_terminal_kdl, FetchMode, PromptPreset,
+    TerminalConfig,
+};
 pub use store::ConfigStore;
 pub use watcher::FileWatcher;

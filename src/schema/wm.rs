@@ -39,7 +39,7 @@ animations {
 
 // Keybindings
 binds {
-    Mod+Return { spawn "alacritty"; }
+    Mod+Return { spawn "ghostty"; }
     Mod+Space  { spawn "conchy-menu"; }
     Mod+Q      { close-window; }
     Mod+F      { maximize-column; }

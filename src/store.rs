@@ -9,7 +9,9 @@ use std::time::Instant;
 use tracing::{debug, info};
 
 use crate::ast;
-use crate::schema::{default_files_kdl, default_session_kdl, default_shell_kdl, default_wm_kdl};
+use crate::schema::{
+    default_files_kdl, default_session_kdl, default_shell_kdl, default_terminal_kdl, default_wm_kdl,
+};
 
 pub const DEFAULT_SYSTEM_DEFAULTS_DIR: &str = "/usr/share/conchy/defaults";
 pub const DEFAULT_SYSTEM_CONFIG_DIR: &str = "/etc/conchy";
@@ -118,6 +120,7 @@ impl ConfigStore {
             ("wm", default_wm_kdl()),
             ("shell", default_shell_kdl()),
             ("files", default_files_kdl()),
+            ("terminal", default_terminal_kdl()),
         ];
 
         for (channel, content) in defaults {
@@ -298,6 +301,7 @@ pub fn builtin_default_kdl(channel: &str) -> Option<&'static str> {
         "wm" => Some(default_wm_kdl()),
         "shell" => Some(default_shell_kdl()),
         "files" => Some(default_files_kdl()),
+        "terminal" => Some(default_terminal_kdl()),
         _ => None,
     }
 }
@@ -322,9 +326,9 @@ pub fn resolve_system_dir() -> PathBuf {
 
 /// `$XDG_CONFIG_HOME/conchy`, иначе `~/.config/conchy`, иначе `/etc/conchy`.
 fn default_base_dir() -> PathBuf {
-    if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
+    if let Some(xdg) = env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
         PathBuf::from(xdg).join("conchy")
-    } else if let Ok(home) = env::var("HOME") {
+    } else if let Some(home) = env::var_os("HOME").filter(|s| !s.is_empty()) {
         PathBuf::from(home).join(".config").join("conchy")
     } else {
         PathBuf::from("/etc/conchy")
@@ -346,6 +350,7 @@ mod tests {
         assert!(store.channel_path("wm").exists());
         assert!(store.channel_path("shell").exists());
         assert!(store.channel_path("files").exists());
+        assert!(store.channel_path("terminal").exists());
 
         // Read default property
         let val = store.get("session", "session.socket-wait-timeout").unwrap();
