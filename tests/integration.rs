@@ -198,7 +198,7 @@ fn test_cli_terminal_config() {
 
     let fetch = run(&["-C", tmp_path, "get", "terminal", "fetch-mode"]);
     assert!(fetch.status.success());
-    assert_eq!(String::from_utf8_lossy(&fetch.stdout).trim(), "3d-static");
+    assert_eq!(String::from_utf8_lossy(&fetch.stdout).trim(), "3d-animated");
 
     let set_fetch = run(&["-C", tmp_path, "set", "terminal", "fetch-mode", "fastfetch"]);
     assert!(set_fetch.status.success());

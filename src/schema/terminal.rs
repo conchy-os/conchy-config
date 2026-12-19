@@ -8,10 +8,10 @@ use kdl::{KdlDocument, KdlValue};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum FetchMode {
     /// Static 3D Void logo paired with Conchy system info.
-    #[default]
     #[serde(rename = "3d-static")]
     ThreeDStatic,
     /// Animated 3D Void logo paired with Conchy system info.
+    #[default]
     #[serde(rename = "3d-animated")]
     ThreeDAnimated,
     /// Standard fastfetch output.
@@ -100,7 +100,7 @@ pub struct TerminalConfig {
 impl Default for TerminalConfig {
     fn default() -> Self {
         Self {
-            fetch_mode: FetchMode::ThreeDStatic,
+            fetch_mode: FetchMode::default(),
             show_logo: true,
             prompt_preset: PromptPreset::Informative,
             auto_herdr: true,
@@ -115,7 +115,7 @@ pub fn default_terminal_kdl() -> &'static str {
 // Location: ~/.config/conchy/terminal.kdl or /usr/share/conchy/defaults/terminal.kdl
 // ==============================================================================
 
-fetch-mode "3d-static"       // 3d-static, 3d-animated, fastfetch, off
+fetch-mode "3d-animated"     // 3d-static, 3d-animated, fastfetch, off
 show-logo true               // Show 3D Void / distribution logo in fetch output
 prompt-preset "informative"  // informative, minimal, two-line, plain
 auto-herdr true              // Auto-start herdr on interactive terminal launch
