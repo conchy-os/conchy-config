@@ -54,7 +54,7 @@ impl FetchMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PromptPreset {
-    /// Single-line prompt with directory, git status, languages, and duration.
+    /// Powerline-style directory and Git context with status and tools on the right.
     #[default]
     Informative,
     /// Compact single-line prompt with directory and git branch.
@@ -197,37 +197,85 @@ pub fn render_starship_toml(preset: PromptPreset) -> &'static str {
 add_newline = false
 command_timeout = 500
 
-format = "$directory$git_branch$git_status$rust$python$nodejs$golang$cmd_duration$character"
+format = "$os$directory$git_branch$git_status$git_state$character"
+right_format = "$status$cmd_duration$jobs$direnv$container$python$conda$nodejs$rust$golang$ruby$php$lua$java$dotnet$terraform$kubernetes$aws$azure$gcloud$username$hostname$time"
+
+[os]
+disabled = false
+style = "fg:#111318 bg:#b6c2ce"
+format = "[](fg:#b6c2ce)[ $symbol ]($style)[](fg:#b6c2ce)"
+
+[os.symbols]
+Void = ""
 
 [directory]
-truncation_length = 3
+truncation_length = 4
 truncate_to_repo = true
-style = "bold cyan"
+style = "fg:#111318 bg:#56d4dd bold"
+read_only = " "
+format = "[](fg:#56d4dd)[ $path$read_only ]($style)[](fg:#56d4dd) "
 
 [git_branch]
-format = "[$symbol$branch]($style) "
-style = "bold purple"
+format = "[](fg:#6bc46d)[ $symbol$branch ]($style)[](fg:#6bc46d) "
+style = "fg:#111318 bg:#6bc46d bold"
+symbol = " "
 
 [git_status]
 format = '([$all_status$ahead_behind]($style) )'
 style = "bold yellow"
+conflicted = "=$count "
+ahead = "⇡$count "
+behind = "⇣$count "
+diverged = "⇡$ahead_count ⇣$behind_count "
+untracked = "?$count "
+stashed = '\$ $count '
+modified = "!$count "
+staged = "+$count "
+renamed = "»$count "
+deleted = "✘$count "
 
-[rust]
-format = "[$symbol($version )]($style)"
+[git_state]
+format = "[$state( $progress_current/$progress_total)]($style) "
 
-[python]
-format = "[$symbol($version )]($style)"
-
-[nodejs]
-format = "[$symbol($version )]($style)"
-
-[golang]
-format = "[$symbol($version )]($style)"
+[status]
+disabled = false
+format = "[$symbol$status]($style) "
+symbol = "✘ "
 
 [cmd_duration]
 min_time = 2000
-format = "took [$duration]($style) "
+format = "[󱎫 $duration]($style) "
 style = "bold yellow"
+
+[jobs]
+format = "[$symbol$number]($style) "
+symbol = " "
+number_threshold = 1
+
+[direnv]
+disabled = false
+
+[python]
+format = '[$symbol$version( \($virtualenv\))]($style) '
+
+[kubernetes]
+disabled = false
+
+[azure]
+disabled = false
+
+[username]
+show_always = false
+format = "[$user]($style)@"
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+
+[time]
+disabled = false
+time_format = "%H:%M:%S"
+format = "[](fg:#4a5260)[  $time ](fg:#e6edf3 bg:#4a5260)[](fg:#4a5260)"
 
 [character]
 success_symbol = "[❯](bold green)"
