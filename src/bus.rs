@@ -45,6 +45,7 @@ impl ConfigServer {
         key: String,
         value: String,
     ) -> zbus::fdo::Result<()> {
+        let mut snapshot = self.store.snapshot.lock().await;
         self.store
             .set(&channel, &key, &value)
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
@@ -55,6 +56,13 @@ impl ConfigServer {
             .await
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
 
+        snapshot.record_signal(
+            &channel,
+            &key,
+            Some(crate::ast::kdl_value_to_string(
+                &crate::ast::parse_raw_value(&value),
+            )),
+        );
         Ok(())
     }
 
@@ -65,6 +73,7 @@ impl ConfigServer {
         channel: String,
         key: String,
     ) -> zbus::fdo::Result<bool> {
+        let mut snapshot = self.store.snapshot.lock().await;
         let removed = self
             .store
             .reset(&channel, &key)
@@ -74,12 +83,22 @@ impl ConfigServer {
             let effective = self
                 .store
                 .get(&channel, &key)
-                .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
-                .unwrap_or_default();
-            info!("D-Bus Reset [{}] {} -> {}", channel, key, effective);
-            Self::property_changed(&emitter, &channel, &key, &effective)
-                .await
                 .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+            info!(
+                "D-Bus Reset [{}] {} -> {}",
+                channel,
+                key,
+                effective.as_deref().unwrap_or_default()
+            );
+            Self::property_changed(
+                &emitter,
+                &channel,
+                &key,
+                effective.as_deref().unwrap_or_default(),
+            )
+            .await
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+            snapshot.record_signal(&channel, &key, effective);
         }
 
         Ok(removed)

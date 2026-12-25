@@ -37,6 +37,7 @@ kdl = "4.6"
 notify = "6.1"
 
 [dev-dependencies]
+tokio = { version = "1.43", features = ["test-util"] }
 tempfile = "3"
 
 [profile.release]

@@ -16,12 +16,28 @@ use crate::schema::{
 pub const DEFAULT_SYSTEM_DEFAULTS_DIR: &str = "/usr/share/conchy/defaults";
 pub const DEFAULT_SYSTEM_CONFIG_DIR: &str = "/etc/conchy";
 
+#[derive(Default)]
+pub(crate) struct Snapshot {
+    pub(crate) channels: HashMap<String, HashMap<String, String>>,
+}
+
+impl Snapshot {
+    pub(crate) fn record_signal(&mut self, channel: &str, key: &str, value: Option<String>) {
+        let properties = self.channels.entry(channel.to_owned()).or_default();
+        if let Some(value) = value {
+            properties.insert(key.to_owned(), value);
+        } else {
+            properties.remove(key);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ConfigStore {
     base_dir: PathBuf,
     defaults_dir: Option<PathBuf>,
     system_dir: Option<PathBuf>,
-    // Tracks timestamps of recent programmatic writes to ignore in the Inotify watcher
+    pub(crate) snapshot: Arc<tokio::sync::Mutex<Snapshot>>,
     recent_writes: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
@@ -43,6 +59,7 @@ impl ConfigStore {
             base_dir,
             defaults_dir: Some(resolve_defaults_dir()),
             system_dir,
+            snapshot: Arc::default(),
             recent_writes: Arc::new(Mutex::new(HashMap::new())),
         };
 
@@ -64,6 +81,7 @@ impl ConfigStore {
             base_dir: custom_dir.unwrap_or_else(default_base_dir),
             defaults_dir: Some(resolve_defaults_dir()),
             system_dir,
+            snapshot: Arc::default(),
             recent_writes: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -75,6 +93,7 @@ impl ConfigStore {
             base_dir: user_dir.unwrap_or_else(default_base_dir),
             defaults_dir,
             system_dir: None,
+            snapshot: Arc::default(),
             recent_writes: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -214,7 +233,7 @@ impl ConfigStore {
         let path = self.channel_path(channel);
         let content = doc.to_string();
 
-        // Record programmatic write timestamp to debounce in watcher
+        // Record the timestamp for callers of is_recent_programmatic_write
         {
             let mut writes = self.recent_writes.lock().unwrap();
             writes.insert(channel.to_string(), Instant::now());
@@ -281,7 +300,7 @@ impl ConfigStore {
         Ok(ast::list_values(&doc))
     }
 
-    /// Checks if a file modification was programmatic (within last 300ms)
+    /// Checks if a file modification was programmatic (within last 400ms)
     pub fn is_recent_programmatic_write(&self, channel: &str) -> bool {
         let mut writes = self.recent_writes.lock().unwrap();
         if let Some(&time) = writes.get(channel) {
