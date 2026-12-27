@@ -1,49 +1,51 @@
-# conchy-config
+# Conchy Config
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-1.80%2B-orange.svg)](https://www.rust-lang.org/)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20(Void%20%2F%20Arch%20%2F%20Wayland)-green.svg)]()
+Настройки Conchy OS можно менять из командной строки, из интерфейса Shell или прямо в файлах KDL. Служба `org.conchy.Config` следит за изменениями и уведомляет приложения через D-Bus.
 
-**`conchy-config`** — единая реактивная подсистема конфигурации, библиотека и CLI для **Conchy OS** (модель rolling release: без фиксированных релизных версий, пакеты собираются из `main` по дате).
+[Conchy OS](https://github.com/conchy-os/conchy-os) · [Оболочка](https://github.com/conchy-os/conchy-shell) · [Сеанс](https://github.com/conchy-os/conchy-session) · [Файлы](https://github.com/conchy-os/conchy-files)
 
-Обеспечивает стандартизацию конфигурации всей системы на языке **KDL (KDL Document Language)**, предоставляет фоновый D-Bus сервис `org.conchy.Config` (`/org/conchy/Config`) для реактивного применения настроек на лету (аналог `xfconfd` из XFCE) и встроенный Inotify-наблюдатель (`notify`) для поддержки прямого редактирования файлов в Vim/Neovim без потери комментариев и форматирования.
+## Посмотреть настройки
 
----
+```sh
+conchy-config get wm layout.gaps
+conchy-config list files
+conchy-config watch
+```
 
-## 🌟 Ключевые возможности
+Последняя команда выводит изменения по мере их появления. Для выхода нажмите **Ctrl+C**.
 
-1. **Единый язык KDL и схемы каналов (`src/schema/`)**:
-   По умолчанию файлы располагаются в `$XDG_CONFIG_HOME/conchy/` (иначе `~/.config/conchy/`, иначе `/etc/conchy/`; путь можно переопределить ключом `-C` / `--config-dir`).
+## Как устроены настройки
 
-   При полной инициализации (`conchy-config init`, `conchy-config daemon`, `ConfigStore::new`) создаются отсутствующие файлы четырёх стандартных каналов:
-   - `session.kdl` (`src/schema/session.rs` — `SessionConfig`, `SupervisedService`, `parse_session_config`) — параметры Wayland-сессии (`session { socket-wait-timeout, autostart }`), переменные окружения (`env`), композитор (`compositor`) и службы супервизора (`service "..." { command, args, restart, wait-for-wayland }`).
-   - `wm.kdl` (`src/schema/wm.rs` — `default_wm_kdl`) — настройки композитора `conchy-wm`: мониторы (`output`), раскладка и рамки (`layout`, `gaps`, `focus-ring`, `border`), анимации (`animations`) и горячие клавиши (`binds`).
-   - `shell.kdl` (`src/schema/shell.rs` — `default_shell_kdl`) — настройки оболочки `conchy-shell`: панель (`bar`), док (`dock`), лаунчер (`launcher`) и окно настроек (`settings`). Стандартный шаблон задаёт `bar { position "top"; style "floating"; size 32.0 }`, а остальные блоки используют значения по умолчанию. **Цвета и темы не хранятся в `shell.kdl`** — они живут отдельно в `theme.kdl` (+ необязательном `appearance.kdl`).
-   - `files.kdl` (`src/schema/files.rs` — `FilesConfig`, `SortBy`, `FolderSize`, `parse_files_config`) — настройки файлового менеджера `conchy-files`: список (`view`: `show-hidden`, `folders-first`, `sort-by`, `sort-order`, `folder-size`), окно (`window`: `width`, `height`, `sidebar-width`), терминал (`terminal.command`), тема иконок и шрифт (`theme`: `icon-theme`, `font-size`), нижняя панель анализа места и свойств (`panel`: `visible`, `height`) и дисковый кэш (`cache`: `enabled`, `max-size-mb`, `max-age-days`).
+Служба читает настройки из нескольких слоёв. Пакеты поставляют базовые значения в `/usr/share/conchy/defaults/`, администратор может задать системные настройки в `/etc/conchy/`, а пользователь — свои в `~/.config/conchy/`. Приоритет у пользователя.
 
-   Дополнительно модуль `src/schema/appearance.rs` реализует схему **`appearance`** для портала `xdg-desktop-portal-conchy`:
-   - `appearance_from_theme_kdl(theme, overrides)` разбирает `theme.kdl` (определяя `ColorScheme::Dark` / `ColorScheme::Light` по HSL-светлоте `base16.base00` и акцент из `colors.accent` с откатом к `base16.base0d`; поддерживаются hex, `rgb()`, `hsl()`, `oklch()`) и необязательный `appearance.kdl` (`appearance { color-scheme, accent, contrast, reduced-motion }`).
-   - Переопределения вынесены в отдельный `appearance.kdl`, так как `conchy-shell` при сохранении темы переписывает `theme.kdl` целиком.
+По умолчанию каталог пользователя определяется через `$XDG_CONFIG_HOME/conchy/` или `~/.config/conchy/`. Его можно переопределить ключом `-C`. При полной инициализации `conchy-config init`, `conchy-config daemon` и `ConfigStore::new` создают недостающие файлы.
 
-2. **D-Bus шина реактивности (`org.conchy.Config`)**:
+| Канал и схема | Настройки |
+| --- | --- |
+| [`session.kdl`](src/schema/session.rs) | Запуск композитора, переменные окружения, автозагрузка и политики перезапуска служб |
+| [`wm.kdl`](src/schema/wm.rs) | Мониторы, отступы, рамки, анимации и сочетания клавиш |
+| [`shell.kdl`](src/schema/shell.rs) | Панель, док, меню приложений и окно настроек |
+| [`terminal.kdl`](src/schema/terminal.rs) | Настройки терминала |
+| [`files.kdl`](src/schema/files.rs) | Сортировка, предпросмотр, анализ места, терминал, значки и кеш |
+
+[Портал](src/schema/appearance.rs) получает палитру из `theme.kdl`. Функция `appearance_from_theme_kdl` определяет светлую или тёмную тему по яркости `base16.base00`, а акцент берёт из `colors.accent` или `base16.base0d`. Для своих значений `color-scheme`, `accent`, `contrast` и `reduced-motion` используйте `appearance.kdl`. Тогда смена темы в Shell сохранит ваши переопределения.
+
+### Изменения в реальном времени
+
+1. **Уведомления через D-Bus (`org.conchy.Config`)**:
    - Объект: `/org/conchy/Config`.
    - Методы: `Get(channel, key)`, `Set(channel, key, value)`, `List(channel)`.
    - Сигнал: `PropertyChanged(channel, key, value)` для моментального обновления `conchy-shell`, `conchy-wm`, `conchy-files` и других компонентов без перезапуска.
 
-3. **Inotify File Watcher (двусторонняя синхронизация с редактором)**:
+2. **Изменения в редакторе и inotify**:
    - При изменении `*.kdl` в каталоге конфигурации (временные файлы с ведущей точкой вроде `.wm.tmp` игнорируются) демон сравнивает актуальные свойства со снимком в памяти и рассылает сигнал `PropertyChanged` для изменившихся ключей.
    - Демон объединяет события за 100 мс с момента первого изменения и перечитывает каналы в порядке их появления. Для Set и Reset сигнал отправляется сразу, а снимок обновляется по затронутому ключу.
 
-4. **Безопасная AST-мутация (Round-trip) и атомарная запись**:
+3. **Сохранение комментариев и атомарная запись**:
    - При изменении настроек через GUI, D-Bus или CLI точечно обновляются целевые узлы KDL (`ast::{get_value, set_value, list_values}`), сохраняя комментарии и форматирование пользователя.
    - `ConfigStore::save_document` записывает документ во временный файл `.<channel>.tmp` в том же каталоге и выполняет атомарный `rename`.
 
-5. **CLI утилита (аналог `xfconf-query`)**:
-   - Быстрое чтение, изменение, просмотр списка параметров и мониторинг событий из терминала и скриптов.
-
----
-
-## 🚀 Использование CLI
+## Использование CLI
 
 ### Глобальные параметры
 - `-C, --config-dir <DIR>` — пользовательский каталог конфигурации вместо `$XDG_CONFIG_HOME/conchy` / `~/.config/conchy` / `/etc/conchy`.
@@ -55,7 +57,7 @@
 ```bash
 conchy-config init
 # Или в отдельном каталоге:
-conchy-config -C /tmp/conchy-test init
+conchy-config -C "$(mktemp -d)" init
 ```
 
 ### Чтение параметров
@@ -95,7 +97,7 @@ conchy-config daemon
 
 ---
 
-## 💻 Использование как библиотеки в Rust
+## Использование как библиотеки в Rust
 
 Для разработчиков компонентов (`conchy-shell`, `conchy-wm`, `conchy-files`, `conchy-session`, `xdg-desktop-portal-conchy`):
 
@@ -106,7 +108,7 @@ conchy-config = { git = "https://github.com/conchy-os/conchy-config.git" }
 
 ### `ConfigStore::open` + `ensure_channel` vs `ConfigStore::new` + `ensure_defaults`
 
-- **`ConfigStore::new(custom_dir)`** (вызывает **`ensure_defaults()`**) — создаёт каталог конфигурации (если его нет) и записывает файлы по умолчанию для **всех** каналов (`session.kdl`, `wm.kdl`, `shell.kdl`, `files.kdl`). Подходит для `conchy-config init` и `conchy-config daemon`.
+- **`ConfigStore::new(custom_dir)`** (вызывает **`ensure_defaults()`**) — создаёт каталог конфигурации (если его нет) и записывает файлы по умолчанию для **всех** каналов (`session.kdl`, `wm.kdl`, `shell.kdl`, `files.kdl`, `terminal.kdl`). Подходит для `conchy-config init` и `conchy-config daemon`.
 - **`ConfigStore::open(custom_dir)`** — открывает путь к каталогу конфигурации, **ничего не создавая на диске**. В паре с **`ensure_channel(channel, content)`** используется отдельными приложениями (`conchy-files`, `conchy-shell` и т.д.), чтобы инициализировать только свой канал (если файл ещё отсутствует) и не создавать чужие конфиги:
 
 ```rust
@@ -164,5 +166,5 @@ while let Some(signal) = stream.next().await {
 
 ---
 
-## 📄 Лицензия
+## Лицензия
 GPL-3.0-or-later.
